@@ -12,8 +12,7 @@ export class NewsController {
   }
 
   @Get('show')
-  async getNews(): Promise<string> {
-    await this.newsService.addNews();
-    return 'News added successfully';
+  getNews() {
+    return this.newsService.showRss();
   }
 }

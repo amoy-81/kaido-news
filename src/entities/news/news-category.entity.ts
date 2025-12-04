@@ -1,8 +1,8 @@
-import { Entity, Column, ManyToMany } from "typeorm";
-import { News } from "./news.entity";
-import { BaseEntityWithId } from "src/common/entities";
+import { Entity, Column, ManyToMany } from 'typeorm';
+import { News } from './news.entity';
+import { BaseEntityWithId } from 'src/common/entities';
 
-@Entity("newsCategories")
+@Entity()
 export class NewsCategory extends BaseEntityWithId {
   @Column({ unique: true })
   name: string;

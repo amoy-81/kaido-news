@@ -15,7 +15,7 @@ export const commonTypeOrmConfig = {
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || '',
   entities: Entities,
-  synchronize: false,
+  synchronize: true,
   ssl: {
     ca: process.env.DB_CA,
     rejectUnauthorized: true,

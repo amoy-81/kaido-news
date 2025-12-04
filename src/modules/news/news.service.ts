@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { RssService } from '../rss/rss.service';
 import { News, NewsCategory } from 'src/entities';
+import { NewsRss } from './constants/news.const';
 
 @Injectable()
 export class NewsService {
@@ -28,15 +29,7 @@ export class NewsService {
 
   async showRss() {
     const guilanNews = await this.rssService.fetchGilan({
-      feeds: [
-        'https://www.irna.ir/rss/tp/14',
-        'https://www.tasnimnews.com/fa/rss/feeds/3/0/0/0',
-        'https://www.isna.ir/rss/tp/24',
-        'https://www.khabarvarzeshi.com/rss',
-        'https://www.hayat.ir/rss/tp/60',
-        'https://www.varzesh3.com/rss/all',
-        'https://kayhanvarzeshi.ir/fa/rss/allnews',
-      ],
+      feeds: NewsRss,
     });
 
     return guilanNews;
@@ -46,15 +39,7 @@ export class NewsService {
     this.logger.log('🔍 Fetching news from external RSS feeds');
 
     const guilanNews = await this.rssService.fetchGilan({
-      feeds: [
-        'https://www.irna.ir/rss/tp/14',
-        'https://www.tasnimnews.com/fa/rss/feeds/3/0/0/0',
-        'https://www.isna.ir/rss/tp/24',
-        'https://www.khabarvarzeshi.com/rss',
-        'https://www.hayat.ir/rss/tp/60',
-        'https://www.varzesh3.com/rss/all',
-        'https://kayhanvarzeshi.ir/fa/rss/allnews',
-      ],
+      feeds: NewsRss,
     });
 
     this.logger.log('✅ Fetched ' + guilanNews.length + ' news items.');
