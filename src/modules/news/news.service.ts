@@ -49,7 +49,23 @@ export class NewsService {
 
     const queryBuilder = this.newsRepo
       .createQueryBuilder('news')
+      .select([
+        'news.id',
+        'news.title',
+        'news.description',
+        'news.imagePath',
+        'news.externalSourceName',
+        'news.createdAt', // Needed for ordering
+      ])
       .leftJoinAndSelect('news.categories', 'categories');
+
+    // Add columns needed for filtering
+    if (filters?.content) {
+      queryBuilder.addSelect('news.content');
+      queryBuilder.andWhere('news.content LIKE :content', {
+        content: `%${filters.content}%`,
+      });
+    }
 
     if (filters?.title) {
       queryBuilder.andWhere('news.title LIKE :title', {
@@ -57,13 +73,8 @@ export class NewsService {
       });
     }
 
-    if (filters?.content) {
-      queryBuilder.andWhere('news.content LIKE :content', {
-        content: `%${filters.content}%`,
-      });
-    }
-
     if (filters?.slug) {
+      queryBuilder.addSelect('news.slug');
       queryBuilder.andWhere('news.slug LIKE :slug', {
         slug: `%${filters.slug}%`,
       });
@@ -82,7 +93,7 @@ export class NewsService {
     const totalPages = Math.ceil(total / limit);
 
     return {
-      data,
+      data: data,
       pagination: {
         total,
         page,
