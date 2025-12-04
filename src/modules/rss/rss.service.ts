@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { Injectable, Logger } from '@nestjs/common';
 import { XMLParser } from 'fast-xml-parser';
+import * as cheerio from 'cheerio';
 
 const DEFAULT_FEEDS = process.env.FEED_URLS?.split(',')
   .map((s) => s.trim())
@@ -13,6 +14,7 @@ export interface FetchOptions {
   limit?: number;
   feeds?: string[]; // آرایهٔ فیدها برای همین درخواست
   sort?: 'newest' | 'oldest'; // ترتیب نتایج
+  fetchContent?: boolean; // ✅ آیا محتوای کامل مقالات را بگیریم؟
 }
 
 type SourceInfo = {
@@ -24,6 +26,7 @@ type NormalizedItem = {
   title: string;
   link: string;
   description: string;
+  content?: string; // ✅ محتوای کامل مقاله
   image: string | null;
   categories: { text: string; domain: string }[];
   pubDate: string;
@@ -78,6 +81,12 @@ export class RssService {
     // limit (اختیاری)
     if (opts.limit && result.length > opts.limit) {
       result = result.slice(0, opts.limit);
+    }
+
+    // ✅ گرفتن محتوای کامل مقالات (اگر درخواست شده باشد)
+    if (opts.fetchContent) {
+      Logger.log(`Fetching content for ${result.length} articles...`);
+      await this.fetchContentsForItems(result);
     }
 
     return result;
@@ -261,6 +270,109 @@ export class RssService {
       return `${url.protocol}//${url.hostname}`;
     } catch {
       return '';
+    }
+  }
+
+  /**
+   * ✅ گرفتن محتوای کامل از لینک مقاله
+   */
+  private async fetchArticleContent(url: string): Promise<string> {
+    try {
+      Logger.debug(`Fetching content from: ${url}`);
+      const { data } = await axios.get(url, {
+        responseType: 'text',
+        timeout: 15000,
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+          Accept:
+            'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+        },
+        maxRedirects: 3,
+        validateStatus: (s) => s >= 200 && s < 400,
+      });
+
+      const $ = cheerio.load(data);
+
+      // حذف تگ‌های ناخواسته
+      $(
+        'script, style, nav, header, footer, aside, .ad, .advertisement, .social-share, .comments',
+      ).remove();
+
+      // تلاش برای پیدا کردن محتوای اصلی مقاله
+      // اولویت: article, main, .content, .post-content, .article-content
+      let content = '';
+
+      const selectors = [
+        'article',
+        'main article',
+        '.article-content',
+        '.post-content',
+        '.content',
+        '.entry-content',
+        '[role="article"]',
+        '.news-content',
+        '.story-body',
+      ];
+
+      for (const selector of selectors) {
+        const element = $(selector).first();
+        if (element.length > 0) {
+          content = element.text().trim();
+          if (content.length > 200) {
+            // اگر محتوای کافی پیدا کردیم، استفاده می‌کنیم
+            break;
+          }
+        }
+      }
+
+      // اگر محتوای کافی پیدا نکردیم، از body استفاده می‌کنیم
+      if (!content || content.length < 200) {
+        content = $('body').text().trim();
+      }
+
+      // پاکسازی: حذف فاصله‌های اضافی و خطوط خالی
+      content = content
+        .replace(/\s+/g, ' ')
+        .replace(/\n\s*\n/g, '\n')
+        .trim();
+
+      // محدود کردن طول محتوا (اختیاری)
+      const maxLength = 50000;
+      if (content.length > maxLength) {
+        content = content.substring(0, maxLength) + '...';
+      }
+
+      Logger.debug(`Extracted ${content.length} characters from ${url}`);
+      return content;
+    } catch (error) {
+      Logger.warn(
+        `Failed to fetch content from ${url}: ${error?.message || error}`,
+      );
+      return '';
+    }
+  }
+
+  /**
+   * ✅ گرفتن محتوای کامل برای چندین آیتم به صورت موازی (با محدودیت)
+   */
+  private async fetchContentsForItems(items: NormalizedItem[]): Promise<void> {
+    // محدود کردن تعداد درخواست‌های همزمان برای جلوگیری از rate limiting
+    const concurrency = 5;
+    const batches: NormalizedItem[][] = [];
+
+    for (let i = 0; i < items.length; i += concurrency) {
+      batches.push(items.slice(i, i + concurrency));
+    }
+
+    for (const batch of batches) {
+      await Promise.allSettled(
+        batch.map(async (item) => {
+          if (item.link) {
+            item.content = await this.fetchArticleContent(item.link);
+          }
+        }),
+      );
     }
   }
 }

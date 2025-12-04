@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -30,9 +30,81 @@ export class NewsService {
   async showRss() {
     const guilanNews = await this.rssService.fetchGilan({
       feeds: NewsRss,
+      fetchContent: true, // ✅ گرفتن محتوای کامل برای نمایش
     });
 
     return guilanNews;
+  }
+
+  async getAllNews(filters?: {
+    title?: string;
+    content?: string;
+    slug?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const page = filters?.page ?? 1;
+    const limit = filters?.limit ?? 10;
+    const skip = (page - 1) * limit;
+
+    const queryBuilder = this.newsRepo
+      .createQueryBuilder('news')
+      .leftJoinAndSelect('news.categories', 'categories');
+
+    if (filters?.title) {
+      queryBuilder.andWhere('news.title LIKE :title', {
+        title: `%${filters.title}%`,
+      });
+    }
+
+    if (filters?.content) {
+      queryBuilder.andWhere('news.content LIKE :content', {
+        content: `%${filters.content}%`,
+      });
+    }
+
+    if (filters?.slug) {
+      queryBuilder.andWhere('news.slug LIKE :slug', {
+        slug: `%${filters.slug}%`,
+      });
+    }
+
+    queryBuilder.orderBy('news.createdAt', 'DESC');
+
+    // Get total count before applying pagination
+    const total = await queryBuilder.getCount();
+
+    // Apply pagination
+    queryBuilder.skip(skip).take(limit);
+
+    const data = await queryBuilder.getMany();
+
+    const totalPages = Math.ceil(total / limit);
+
+    return {
+      data,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPreviousPage: page > 1,
+      },
+    };
+  }
+
+  async getOneNews(newsId: string) {
+    const news = await this.newsRepo.find({
+      where: { id: newsId },
+      relations: ['categories'],
+    });
+
+    if (!news[0]) {
+      throw new NotFoundException('News not found');
+    }
+
+    return news[0];
   }
 
   async addNews() {
@@ -40,6 +112,7 @@ export class NewsService {
 
     const guilanNews = await this.rssService.fetchGilan({
       feeds: NewsRss,
+      fetchContent: true, // ✅ گرفتن محتوای کامل مقالات
     });
 
     this.logger.log('✅ Fetched ' + guilanNews.length + ' news items.');
@@ -90,7 +163,7 @@ export class NewsService {
           isExternal: true,
           externalSourceName: item.source.name,
           categories: [externalNewsCategory],
-          content: '',
+          content: item.content || item.description || '', // ✅ استفاده از محتوای کامل یا description
         });
 
         await this.newsRepo.save(newsEntity);
