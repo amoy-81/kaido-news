@@ -1,0 +1,126 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { RssService } from '../rss/rss.service';
+import { News, NewsCategory } from 'src/entities';
+
+@Injectable()
+export class NewsService {
+  private readonly logger = new Logger(NewsService.name);
+
+  constructor(
+    @InjectRepository(News)
+    private readonly newsRepo: Repository<News>,
+    @InjectRepository(NewsCategory)
+    private readonly newsCategoryRepo: Repository<NewsCategory>,
+    private readonly rssService: RssService,
+  ) {}
+
+  @Cron('0 8 * * *', {
+    name: 'dailyIran9amJob',
+    timeZone: 'Asia/Tehran',
+  })
+  runEveryMorningIranTime() {
+    this.logger.log('👋 Running daily job at 08:00 Asia/Tehran');
+    this.addNews();
+  }
+
+  async showRss() {
+    const guilanNews = await this.rssService.fetchGilan({
+      feeds: [
+        'https://www.irna.ir/rss/tp/14',
+        'https://www.tasnimnews.com/fa/rss/feeds/3/0/0/0',
+        'https://www.isna.ir/rss/tp/24',
+        'https://www.khabarvarzeshi.com/rss',
+        'https://www.hayat.ir/rss/tp/60',
+        'https://www.varzesh3.com/rss/all',
+        'https://kayhanvarzeshi.ir/fa/rss/allnews',
+      ],
+    });
+
+    return guilanNews;
+  }
+
+  async addNews() {
+    this.logger.log('🔍 Fetching news from external RSS feeds');
+
+    const guilanNews = await this.rssService.fetchGilan({
+      feeds: [
+        'https://www.irna.ir/rss/tp/14',
+        'https://www.tasnimnews.com/fa/rss/feeds/3/0/0/0',
+        'https://www.isna.ir/rss/tp/24',
+        'https://www.khabarvarzeshi.com/rss',
+        'https://www.hayat.ir/rss/tp/60',
+        'https://www.varzesh3.com/rss/all',
+        'https://kayhanvarzeshi.ir/fa/rss/allnews',
+      ],
+    });
+
+    this.logger.log('✅ Fetched ' + guilanNews.length + ' news items.');
+
+    this.logger.log('🔍 Ensuring "خبرگذاری ها" category exists.');
+    let externalNewsCategory = await this.newsCategoryRepo.findOne({
+      where: { slug: 'خبرگذاری-ها' },
+    });
+
+    if (!externalNewsCategory) {
+      this.logger.log('"خبرگذاری ها" category not found. Creating it.');
+
+      externalNewsCategory = this.newsCategoryRepo.create({
+        name: 'خبرگذاری ها',
+        slug: 'خبرگذاری-ها',
+      });
+
+      await this.newsCategoryRepo.save(externalNewsCategory);
+
+      this.logger.log('✅ Created "خبرگذاری ها" category.');
+    }
+
+    this.logger.log(
+      '🔍 Saving fetched news items to the database (sequential)',
+    );
+
+    let savedItemCounter = 0;
+
+    for (let i = 0; i < guilanNews.length; i++) {
+      const item = guilanNews[i];
+      this.logger.log(`${i} - Processing: ${item.title}`);
+
+      const exists = await this.newsRepo.findOne({
+        where: { title: item.title, externalLink: item.link },
+      });
+      if (exists) {
+        this.logger.log(`↩️ Skipping existing: ${item.title}`);
+        continue;
+      }
+
+      try {
+        const newsEntity = this.newsRepo.create({
+          title: item.title,
+          externalLink: item.link,
+          description: item.description,
+          imagePath: item.image ?? '',
+          slug: item.title,
+          isExternal: true,
+          externalSourceName: item.source.name,
+          categories: [externalNewsCategory],
+          content: '',
+        });
+
+        await this.newsRepo.save(newsEntity);
+        savedItemCounter += 1;
+        this.logger.log(`✅ ${i} Saved: ${item.title}`);
+      } catch (err) {
+        this.logger.error(`⛔ Error on ${i}: ${item.title}`);
+        this.logger.error(err);
+      }
+    }
+
+    this.logger.log(
+      `🏁 Out of ${guilanNews.length} cases, ${savedItemCounter} were added to the news.`,
+    );
+
+    return guilanNews;
+  }
+}
